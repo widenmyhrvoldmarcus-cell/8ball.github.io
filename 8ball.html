@@ -3,126 +3,595 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Magic 8-Ball</title>
+  <title>8Ball</title>
   <style>
+    :root {
+      --bg: #121a14;
+      --panel: #1c2a20;
+      --panel2: #233428;
+      --felt: #1f7a46;
+      --felt-dark: #165a34;
+      --rail: #6b3f1f;
+      --rail-light: #8a5630;
+      --gold: #e7c66a;
+      --text: #eef5ee;
+      --muted: #a9bba9;
+      --accent: #4fd17a;
+      --danger: #e86a6a;
+    }
+    * { box-sizing: border-box; }
     body {
-      font-family: system-ui, -apple-system, sans-serif;
-      max-width: 600px;
-      margin: 40px auto;
-      padding: 0 16px;
+      margin: 0;
+      font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(circle at top, #1d2f22, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      padding: 20px 16px 8px;
       text-align: center;
-      background: #f5f7fb;
-      color: #222;
     }
-    h1 { margin-bottom: 8px; }
-    .ball {
-      width: 220px;
-      height: 220px;
-      margin: 24px auto;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, #555, #000 70%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+    header h1 {
+      margin: 0;
+      font-size: 42px;
+      letter-spacing: 2px;
+      color: var(--gold);
+      text-shadow: 0 2px 10px rgba(0,0,0,0.4);
     }
-    .window {
-      width: 110px;
-      height: 110px;
-      border-radius: 50%;
-      background: #1a2a6c;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #dbe8ff;
-      font-weight: 600;
-      font-size: 14px;
-      padding: 12px;
-      text-align: center;
-      transition: opacity 0.2s;
+    header p { margin: 6px 0 0; color: var(--muted); }
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 16px;
+      align-items: start;
     }
-    input {
+    @media (max-width: 980px) {
+      .wrap { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid #2f4636;
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      color: var(--gold);
+      border-bottom: 1px solid #35503d;
+      padding-bottom: 8px;
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input, select {
       width: 100%;
-      max-width: 360px;
-      padding: 10px 12px;
-      font-size: 16px;
-      border: 1px solid #ccc;
+      padding: 9px 10px;
       border-radius: 6px;
+      border: 1px solid #3e5a48;
+      background: #142019;
+      color: var(--text);
+      font-size: 14px;
     }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
     button {
-      margin-top: 12px;
-      padding: 10px 20px;
-      font-size: 16px;
+      width: 100%;
+      margin-top: 10px;
+      padding: 10px 12px;
       border: none;
       border-radius: 6px;
-      background: #2b59c3;
+      background: #2e8b57;
       color: #fff;
+      font-size: 15px;
+      font-weight: 700;
       cursor: pointer;
     }
-    button:hover { background: #1f47a1; }
-    .note { color: #666; font-size: 14px; margin-top: 16px; min-height: 1.2em; }
+    button:hover { background: #267349; }
+    button.secondary {
+      background: #3a4f42;
+    }
+    button.secondary:hover { background: #4a6354; }
+    .hidden { display: none !important; }
+    .status {
+      margin-top: 10px;
+      padding: 10px;
+      background: #142019;
+      border-radius: 6px;
+      font-size: 14px;
+      line-height: 1.4;
+      min-height: 44px;
+    }
+    .status strong { color: var(--gold); }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #2a3f31;
+      margin-left: 6px;
+      color: var(--muted);
+    }
+    .table-wrap {
+      background: var(--panel);
+      border: 1px solid #2f4636;
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+    }
+    .hud {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+    .hud .turn { font-size: 16px; font-weight: 700; }
+    .hud .meta { color: var(--muted); }
+    canvas {
+      display: block;
+      width: 100%;
+      max-width: 900px;
+      height: auto;
+      margin: 0 auto;
+      border-radius: 6px;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .help {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+    th, td {
+      padding: 7px 6px;
+      border-bottom: 1px solid #2f4636;
+      text-align: left;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .stat {
+      background: #142019;
+      border-radius: 6px;
+      padding: 10px;
+    }
+    .stat .v { font-size: 20px; font-weight: 700; color: var(--gold); }
+    .stat .k { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .small { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+    .badge { color: var(--accent); font-weight: 700; }
   </style>
 </head>
 <body>
-  <h1>Magic 8-Ball</h1>
-  <p>Ask a yes-or-no question, then shake the ball.</p>
+  <header>
+    <h1>🎱 8BALL</h1>
+    <p>Top-down pool. Every shot counts.</p>
+  </header>
 
-  <div class="ball">
-    <div class="window" id="answer">8</div>
+  <div class="wrap">
+    <div class="side">
+      <div class="card" id="setupCard">
+        <h2>New Match</h2>
+        <label for="mode">Game mode</label>
+        <select id="mode">
+          <option value="1v1">1v1 - Solo Match</option>
+          <option value="2v2">2v2 - Team Match</option>
+        </select>
+
+        <div id="p1p2">
+          <label for="p1">Player 1 name</label>
+          <input id="p1" type="text" maxlength="18" placeholder="Player 1" />
+          <label for="p2">Player 2 name</label>
+          <input id="p2" type="text" maxlength="18" placeholder="Player 2" />
+        </div>
+
+        <div id="p3p4" class="hidden">
+          <label for="p3">Player 3 name (Team 1)</label>
+          <input id="p3" type="text" maxlength="18" placeholder="Player 3" />
+          <label for="p4">Player 4 name (Team 2)</label>
+          <input id="p4" type="text" maxlength="18" placeholder="Player 4" />
+          <p class="small">Teams: Team 1 = Player 1 &amp; Player 3. Team 2 = Player 2 &amp; Player 4.</p>
+        </div>
+
+        <button id="startBtn">Start Game</button>
+        <button id="resetStatsBtn" class="secondary">Reset Local Stats</button>
+        <div class="status" id="setupStatus">Pick a mode, enter names, and break.</div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h2>Your Local Profile</h2>
+        <label for="profileSelect">View player</label>
+        <select id="profileSelect"></select>
+        <div class="stat-grid">
+          <div class="stat"><div class="v" id="sWins">0</div><div class="k">Wins</div></div>
+          <div class="stat"><div class="v" id="sLosses">0</div><div class="k">Losses</div></div>
+          <div class="stat"><div class="v" id="sMatches">0</div><div class="k">Matches</div></div>
+          <div class="stat"><div class="v" id="sRate">0%</div><div class="k">Win Rate</div></div>
+        </div>
+        <div class="stat" style="margin-top:8px;">
+          <div class="v" id="sTime">0m 0s</div>
+          <div class="k">Total Playtime</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h2>Leaderboard (This Browser)</h2>
+        <table>
+          <thead>
+            <tr><th>#</th><th>Player</th><th>Wins</th><th>Time</th><th>Win %</th></tr>
+          </thead>
+          <tbody id="leaderboardBody">
+            <tr><td colspan="5" style="color:#a9bba9;">No matches yet.</td></tr>
+          </tbody>
+        </table>
+        <p class="small">Stats are saved locally in this browser (localStorage). For a shared school-wide leaderboard, connect a backend later (e.g., Firebase/Supabase).</p>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <div class="hud">
+        <div class="turn" id="turnText">Turn: -</div>
+        <div class="meta" id="groupsText">Groups: unassigned</div>
+        <div class="meta" id="modeText">Mode: 1v1</div>
+      </div>
+      <canvas id="table" width="900" height="500"></canvas>
+      <div class="help">
+        <span class="badge">How to shoot:</span> Click and drag behind the cue ball to aim, pull back for power, release to shoot.
+        Pocket your group (solids or stripes) after the table is assigned, then sink the 8-ball to win.
+        Scratch or pocketing the 8 early hands the win to the other side.
+      </div>
+      <div class="status" id="gameStatus">Start a match to play.</div>
+      <button id="newGameBtn" class="secondary" style="max-width:220px;">New Match Setup</button>
+    </div>
   </div>
 
-  <input id="question" type="text" placeholder="Type your question..." />
-  <br />
-  <button id="shake">Shake the 8-Ball</button>
-  <p class="note" id="note"></p>
-
   <script>
-    const answers = [
-      "It is certain.",
-      "Without a doubt.",
-      "Yes, definitely.",
-      "You may rely on it.",
-      "As I see it, yes.",
-      "Most likely.",
-      "Outlook good.",
-      "Yes.",
-      "Signs point to yes.",
-      "Reply hazy, try again.",
-      "Ask again later.",
-      "Better not tell you now.",
-      "Cannot predict now.",
-      "Concentrate and ask again.",
-      "Don't count on it.",
-      "My reply is no.",
-      "My sources say no.",
-      "Outlook not so good.",
-      "Very doubtful."
-    ];
+    (() => {
+      // --- Constants & DOM ---
+      const canvas = document.getElementById('table');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const RAIL = 28;
+      const BALL_R = 11;
+      const POCKET_R = 20;
+      const FRICTION = 0.985;
+      const MIN_V = 0.12;
+      const MAX_POWER = 18;
 
-    const answerEl = document.getElementById("answer");
-    const questionEl = document.getElementById("question");
-    const noteEl = document.getElementById("note");
+      const modeEl = document.getElementById('mode');
+      const p1El = document.getElementById('p1');
+      const p2El = document.getElementById('p2');
+      const p3El = document.getElementById('p3');
+      const p4El = document.getElementById('p4');
+      const p3p4 = document.getElementById('p3p4');
+      const startBtn = document.getElementById('startBtn');
+      const resetStatsBtn = document.getElementById('resetStatsBtn');
+      const newGameBtn = document.getElementById('newGameBtn');
+      const setupStatus = document.getElementById('setupStatus');
+      const gameStatus = document.getElementById('gameStatus');
+      const turnText = document.getElementById('turnText');
+      const groupsText = document.getElementById('groupsText');
+      const modeText = document.getElementById('modeText');
+      const profileSelect = document.getElementById('profileSelect');
+      const leaderboardBody = document.getElementById('leaderboardBody');
 
-    function shake() {
-      const question = questionEl.value.trim();
-      if (!question) {
-        noteEl.textContent = "Please type a question first.";
-        return;
+      const pockets = [
+        { x: RAIL, y: RAIL },
+        { x: W / 2, y: RAIL - 4 },
+        { x: W - RAIL, y: RAIL },
+        { x: RAIL, y: H - RAIL },
+        { x: W / 2, y: H - RAIL + 4 },
+        { x: W - RAIL, y: H - RAIL }
+      ];
+
+      // Ball colors by number (1-7 solids, 8 black, 9-15 stripes)
+      const ballColors = {
+        1: '#f2c200', 2: '#1f5fd6', 3: '#d83a2d', 4: '#6a3db8',
+        5: '#f28a1a', 6: '#1f8a4c', 7: '#7a2e2e',
+        8: '#111111',
+        9: '#f2c200', 10: '#1f5fd6', 11: '#d83a2d', 12: '#6a3db8',
+        13: '#f28a1a', 14: '#1f8a4c', 15: '#7a2e2e'
+      };
+
+      // --- State ---
+      let balls = [];
+      let players = []; // [{name, team:0|1}]
+      let mode = '1v1';
+      let currentPlayerIndex = 0;
+      let groups = { 0: null, 1: null }; // 'solids' | 'stripes' | null
+      let tableOpen = true;
+      let gameOver = false;
+      let shotInProgress = false;
+      let aiming = false;
+      let aimStart = null;
+      let aimCurrent = null;
+      let cueBallInHand = false;
+      let matchStartMs = null;
+      let lastTime = 0;
+      let pocketedThisShot = [];
+      let firstHitThisShot = null;
+      let foulThisShot = false;
+
+      // --- Stats (localStorage) ---
+      const STATS_KEY = '8ball_stats_v1';
+      function loadStats() {
+        try {
+          const raw = localStorage.getItem(STATS_KEY);
+          return raw ? JSON.parse(raw) : {};
+        } catch {
+          return {};
+        }
       }
-      noteEl.textContent = "";
-      answerEl.style.opacity = "0.2";
-      answerEl.textContent = "...";
-      setTimeout(() => {
-        const pick = answers[Math.floor(Math.random() * answers.length)];
-        answerEl.textContent = pick;
-        answerEl.style.opacity = "1";
-      }, 400);
-    }
+      function saveStats(stats) {
+        localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+      }
+      function ensurePlayer(stats, name) {
+        if (!stats[name]) {
+          stats[name] = { wins: 0, losses: 0, matches: 0, playtimeMs: 0 };
+        }
+        return stats[name];
+      }
+      function fmtTime(ms) {
+        const total = Math.max(0, Math.floor(ms / 1000));
+        const m = Math.floor(total / 60);
+        const s = total % 60;
+        return m + 'm ' + s + 's';
+      }
+      function refreshProfileUI() {
+        const stats = loadStats();
+        const names = Object.keys(stats).sort((a, b) => a.localeCompare(b));
+        const current = profileSelect.value;
+        profileSelect.innerHTML = '';
+        if (names.length === 0) {
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = 'No players yet';
+          profileSelect.appendChild(opt);
+        } else {
+          for (const n of names) {
+            const opt = document.createElement('option');
+            opt.value = n;
+            opt.textContent = n;
+            profileSelect.appendChild(opt);
+          }
+          if (names.includes(current)) profileSelect.value = current;
+        }
+        renderProfile();
+        renderLeaderboard();
+      }
+      function renderProfile() {
+        const stats = loadStats();
+        const name = profileSelect.value;
+        const s = name && stats[name] ? stats[name] : { wins: 0, losses: 0, matches: 0, playtimeMs: 0 };
+        const matches = s.matches || 0;
+        const wins = s.wins || 0;
+        const losses = s.losses || 0;
+        const rate = matches > 0 ? Math.round((wins / matches) * 100) : 0;
+        document.getElementById('sWins').textContent = wins;
+        document.getElementById('sLosses').textContent = losses;
+        document.getElementById('sMatches').textContent = matches;
+        document.getElementById('sRate').textContent = rate + '%';
+        document.getElementById('sTime').textContent = fmtTime(s.playtimeMs || 0);
+      }
+      function renderLeaderboard() {
+        const stats = loadStats();
+        const rows = Object.entries(stats).map(([name, s]) => {
+          const matches = s.matches || 0;
+          const wins = s.wins || 0;
+          const rate = matches > 0 ? (wins / matches) * 100 : 0;
+          return { name, wins, playtimeMs: s.playtimeMs || 0, rate };
+        });
+        rows.sort((a, b) => b.wins - a.wins || b.rate - a.rate || b.playtimeMs - a.playtimeMs);
+        leaderboardBody.innerHTML = '';
+        if (rows.length === 0) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = '<td colspan="5" style="color:#a9bba9;">No matches yet.</td>';
+          leaderboardBody.appendChild(tr);
+          return;
+        }
+        rows.slice(0, 8).forEach((r, i) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML =
+            '<td>' + (i + 1) + '</td>' +
+            '<td>' + escapeHtml(r.name) + '</td>' +
+            '<td>' + r.wins + '</td>' +
+            '<td>' + fmtTime(r.playtimeMs) + '</td>' +
+            '<td>' + r.rate.toFixed(0) + '%</td>';
+          leaderboardBody.appendChild(tr);
+        });
+      }
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      }
+      function recordMatch(winningTeamIndex) {
+        const stats = loadStats();
+        const elapsed = matchStartMs ? (Date.now() - matchStartMs) : 0;
+        const perPlayer = players.length > 0 ? elapsed / players.length : 0;
+        for (const p of players) {
+          const s = ensurePlayer(stats, p.name);
+          s.matches += 1;
+          s.playtimeMs += perPlayer;
+          if (p.team === winningTeamIndex) s.wins += 1;
+          else s.losses += 1;
+        }
+        saveStats(stats);
+        refreshProfileUI();
+      }
 
-    document.getElementById("shake").addEventListener("click", shake);
-    questionEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") shake();
-    });
-  </script>
-</body>
-</html>
+      // --- Game setup ---
+      function makeBall(x, y, number) {
+        let type = 'cue';
+        if (number >= 1 && number <= 7) type = 'solid';
+        else if (number === 8) type = 'eight';
+        else if (number >= 9 && number <= 15) type = 'stripe';
+        return { x, y, vx: 0, vy: 0, r: BALL_R, number, type, pocketed: false, color: ballColors[number] || '#f5f5f5' };
+      }
+
+      function rackBalls() {
+        balls = [];
+        // Cue ball
+        balls.push({ x: W * 0.25, y: H / 2, vx: 0, vy: 0, r: BALL_R, number: 0, type: 'cue', pocketed: false, color: '#f5f5f5' });
+
+        // Standard 8-ball rack: triangle apex pointing left, 8 in middle
+        const startX = W * 0.68;
+        const startY = H / 2;
+        const dx = BALL_R * 2 * 0.866 * 1.02; // row spacing
+        const dy = BALL_R * 2 * 1.02;
+        // Row layouts (counts per column from apex): 1,2,3,4,5
+        const order = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
+        // Proper-ish rack: 1 at apex, 8 in center (row 3 middle), corners one solid one stripe
+        const layout = [
+          [1],
+          [12, 9],
+          [2, 8, 10],
+          [11, 3, 14, 4],
+          [5, 13, 6, 15, 7]
+        ];
+        for (let col = 0; col < layout.length; col++) {
+          const colBalls = layout[col];
+          const x = startX + col * dx;
+          const yOffset = (colBalls.length - 1) * dy / 2;
+          for (let row = 0; row < colBalls.length; row++) {
+            const num = colBalls[row];
+            balls.push(makeBall(x, startY - yOffset + row * dy, num));
+          }
+        }
+      }
+
+      function currentPlayer() { return players[currentPlayerIndex]; }
+      function currentTeam() { return currentPlayer() ? currentPlayer().team : 0; }
+      function teamName(teamIdx) {
+        const names = players.filter(p => p.team === teamIdx).map(p => p.name);
+        return names.join(' & ');
+      }
+      function playerLabel(p) {
+        if (mode === '2v2') return p.name + ' (Team ' + (p.team + 1) + ')';
+        return p.name;
+      }
+
+      function updateHUD() {
+        if (!players.length) {
+          turnText.textContent = 'Turn: -';
+          groupsText.textContent = 'Groups: unassigned';
+          modeText.textContent = 'Mode: ' + mode;
+          return;
+        }
+        const p = currentPlayer();
+        const g = groups[p.team];
+        const gLabel = g ? (g === 'solids' ? 'Solids (1-7)' : 'Stripes (9-15)') : 'Open table';
+        turnText.textContent = 'Turn: ' + playerLabel(p);
+        const g0 = groups[0] ? (groups[0] === 'solids' ? 'Solids' : 'Stripes') : 'Open';
+        const g1 = groups[1] ? (groups[1] === 'solids' ? 'Solids' : 'Stripes') : 'Open';
+        if (mode === '2v2') {
+          groupsText.textContent = 'Team 1: ' + g0 + ' | Team 2: ' + g1;
+        } else {
+          groupsText.textContent = p.name + ': ' + gLabel;
+        }
+        modeText.textContent = 'Mode: ' + mode;
+      }
+
+      function setStatus(msg) { gameStatus.textContent = msg; }
+
+      function startMatch() {
+        mode = modeEl.value;
+        const p1 = (p1El.value.trim() || 'Player 1').slice(0, 18);
+        const p2 = (p2El.value.trim() || 'Player 2').slice(0, 18);
+        const p3 = (p3El.value.trim() || 'Player 3').slice(0, 18);
+        const p4 = (p4El.value.trim() || 'Player 4').slice(0, 18);
+
+        if (mode === '1v1') {
+          players = [
+            { name: p1, team: 0 },
+            { name: p2, team: 1 }
+          ];
+        } else {
+          players = [
+            { name: p1, team: 0 },
+            { name: p2, team: 1 },
+            { name: p3, team: 0 },
+            { name: p4, team: 1 }
+          ];
+        }
+
+        groups = { 0: null, 1: null };
+        tableOpen = true;
+        gameOver = false;
+        shotInProgress = false;
+        aiming = false;
+        cueBallInHand = false;
+        currentPlayerIndex = 0;
+        pocketedThisShot = [];
+        firstHitThisShot = null;
+        foulThisShot = false;
+        matchStartMs = Date.now();
+        rackBalls();
+        updateHUD();
+        setStatus('Break! ' + playerLabel(currentPlayer()) + ' goes first. Drag behind the cue ball to shoot.');
+        setupStatus.textContent = 'Match running. Good luck.';
+      }
+
+      // --- Physics ---
+      function allStopped() {
+        return balls.every(b => b.pocketed || (Math.abs(b.vx) < MIN_V && Math.abs(b.vy) < MIN_V));
+      }
+
+      function stepPhysics() {
+        // Move balls
+        for (const b of balls) {
+          if (b.pocketed) continue;
+          b.x += b.vx;
+          b.y += b.vy;
+          b.vx *= FRICTION;
+          b.vy *= FRICTION;
+          if (Math.abs(b.vx) < MIN_V) b.vx = 0;
+          if (Math.abs(b.vy) < MIN_V) b.vy = 0;
+
+          // Cushions
+          const left = RAIL + b.r;
+          const right = W - RAIL - b.r;
+          const top = RAIL + b.r;
+          const bottom = H - RAIL - b.r;
+          if (b.x < left) { b.x = left; b.vx = Math.abs(b.vx); }
+          if (b.x > right) { b.x = right; b.vx = -Math.abs(b.vx); }
+          if (b.y < top) { b.y = top; b.vy = Math.abs(b.vy); }
+          if (b.y > bottom) { b.y = bottom; b.vy = -Math.abs(b.vy); }
+        }
+
+        // Ball-ball collisions
+        for (let i = 0; i < balls.length; i++) {
+          const a = balls[i];
+          if (a.pocketed) continue;
+          for (let j = i + 1; j < balls.length; j++) {
+            const b = balls[j];
+            if (b.pocketed) continue;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = a.r + b.r;
+            if (dist > 0 && dist < minDist) {
+              // Record first hit for cue ball
+              if (firstHitThisShot === null) {
+                if (a.type === 'cue' && b.type !== 'cue') firstHitThisShot = b;
+                else if (b.type === 'cue' && a.type !== 'cue') firstHitThisShot = a;
+              }
+
+              // Resolve overlap
+              const overlap = (minDist - dist) / 2;
+              const nx = dx / dist;
+              const
