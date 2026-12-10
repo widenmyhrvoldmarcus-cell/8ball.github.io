@@ -594,4 +594,509 @@
               // Resolve overlap
               const overlap = (minDist - dist) / 2;
               const nx = dx / dist;
-              const
+              const ny = dy / dist;
+              a.x -= nx * overlap;
+              a.y -= ny * overlap;
+              b.x += nx * overlap;
+              b.y += ny * overlap;
+
+              // Elastic collision along normal (equal mass)
+              const dvx = a.vx - b.vx;
+              const dvy = a.vy - b.vy;
+              const velAlongNormal = dvx * nx + dvy * ny;
+              if (velAlongNormal > 0) continue;
+              const impulse = velAlongNormal; // equal mass, e=1
+              a.vx -= impulse * nx;
+              a.vy -= impulse * ny;
+              b.vx += impulse * nx;
+              b.vy += impulse * ny;
+            }
+          }
+        }
+
+        // Pockets
+        for (const b of balls) {
+          if (b.pocketed) continue;
+          for (const p of pockets) {
+            const d = Math.hypot(b.x - p.x, b.y - p.y);
+            if (d < POCKET_R - 2) {
+              b.pocketed = true;
+              b.vx = 0; b.vy = 0;
+              pocketedThisShot.push(b);
+              break;
+            }
+          }
+        }
+      }
+
+      // --- Rules / turn resolution ---
+      function isOwnBall(ball, teamIdx) {
+        const g = groups[teamIdx];
+        if (!g) return ball.type === 'solid' || ball.type === 'stripe';
+        if (g === 'solids') return ball.type === 'solid';
+        if (g === 'stripes') return ball.type === 'stripe';
+        return false;
+      }
+
+      function teamHasRemaining(teamIdx) {
+        const g = groups[teamIdx];
+        if (!g) return true; // open
+        return balls.some(b => !b.pocketed && ((g === 'solids' && b.type === 'solid') || (g === 'stripes' && b.type === 'stripe')));
+      }
+
+      function resolveShot() {
+        const team = currentTeam();
+        const opp = team === 0 ? 1 : 0;
+        const potted = pocketedThisShot.slice();
+        const cuePotted = potted.some(b => b.type === 'cue');
+        const eightPotted = potted.some(b => b.type === 'eight');
+        const ownGroup = groups[team];
+
+        // Determine first-hit foul
+        let foul = foulThisShot || cuePotted;
+        if (!firstHitThisShot) {
+          foul = true;
+        } else {
+          if (ownGroup) {
+            const mustHitOwn = teamHasRemaining(team);
+            if (mustHitOwn) {
+              if (!isOwnBall(firstHitThisShot, team)) foul = true;
+            } else {
+              // On the 8
+              if (firstHitThisShot.type !== 'eight') foul = true;
+            }
+          } else {
+            // Open table: cannot hit 8 first
+            if (firstHitThisShot.type === 'eight') foul = true;
+          }
+        }
+
+        // 8-ball outcomes
+        if (eightPotted) {
+          if (foul || !ownGroup || teamHasRemaining(team)) {
+            // Pocketed 8 early or on foul -> lose
+            endGame(opp, playerLabel(currentPlayer()) + ' pocketed the 8-ball illegally. ' + teamName(opp) + ' wins!');
+            return;
+          } else {
+            // Legal 8-ball win
+            endGame(team, playerLabel(currentPlayer()) + ' sank the 8-ball. ' + teamName(team) + ' wins!');
+            return;
+          }
+        }
+
+        // Assign groups if open and a non-8, non-cue ball was pocketed legally
+        if (tableOpen && !foul) {
+          const firstScoring = potted.find(b => b.type === 'solid' || b.type === 'stripe');
+          if (firstScoring) {
+            const assigned = firstScoring.type === 'solid' ? 'solids' : 'stripes';
+            groups[team] = assigned;
+            groups[opp] = assigned === 'solids' ? 'stripes' : 'solids';
+            tableOpen = false;
+            setStatus(playerLabel(currentPlayer()) + ' takes ' + assigned + '.');
+          }
+        }
+
+        // If cue ball pocketed, respawn with ball-in-hand
+        if (cuePotted) {
+          const cue = balls.find(b => b.type === 'cue');
+          cue.pocketed = false;
+          cue.x = W * 0.25;
+          cue.y = H / 2;
+          cue.vx = 0; cue.vy = 0;
+          cueBallInHand = true;
+          foul = true;
+          setStatus('Scratch! ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + ' gets ball in hand. Click to place the cue ball.');
+        }
+
+        // Determine if turn continues
+        const ownPottedCount = potted.filter(b => isOwnBall(b, team)).length;
+        let keepTurn = false;
+        if (!foul && ownPottedCount > 0) {
+          keepTurn = true;
+        }
+        // On open table, any non-cue non-8 pocketed legally keeps turn
+        if (!foul && tableOpen && potted.some(b => b.type === 'solid' || b.type === 'stripe')) {
+          keepTurn = true;
+        }
+
+        if (foul && !cuePotted) {
+          setStatus('Foul by ' + playerLabel(currentPlayer()) + '. Turn passes to ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + '.');
+        } else if (!keepTurn && !cuePotted) {
+          if (potted.length === 0) {
+            setStatus('No pocket. Turn passes to ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + '.');
+          } else {
+            setStatus('Turn passes to ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + '.');
+          }
+        } else if (keepTurn) {
+          setStatus(playerLabel(currentPlayer()) + ' keeps the turn.');
+        }
+
+        if (!keepTurn) {
+          currentPlayerIndex = nextIndex(currentPlayerIndex);
+        }
+
+        pocketedThisShot = [];
+        firstHitThisShot = null;
+        foulThisShot = false;
+        shotInProgress = false;
+        updateHUD();
+      }
+
+      function nextIndex(idx) { return (idx + 1) % players.length; }
+      function nextPlayerAfter(idx) { return players[nextIndex(idx)]; }
+
+      function endGame(winningTeam, message) {
+        gameOver = true;
+        shotInProgress = false;
+        recordMatch(winningTeam);
+        setStatus(message);
+        updateHUD();
+      }
+
+      // --- Input / aiming ---
+      function getMousePos(evt) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+          x: (evt.clientX - rect.left) * scaleX,
+          y: (evt.clientY - rect.top) * scaleY
+        };
+      }
+
+      function cueBall() { return balls.find(b => b.type === 'cue'); }
+
+      function canShoot() {
+        return !gameOver && !shotInProgress && allStopped() && players.length > 0;
+      }
+
+      function placeCueBall(pos) {
+        const cue = cueBall();
+        if (!cue) return;
+        // Keep within table and not overlapping other balls
+        const x = Math.max(RAIL + BALL_R, Math.min(W - RAIL - BALL_R, pos.x));
+        const y = Math.max(RAIL + BALL_R, Math.min(H - RAIL - BALL_R, pos.y));
+        const overlaps = balls.some(b => b !== cue && !b.pocketed && Math.hypot(b.x - x, b.y - y) < b.r + cue.r + 2);
+        if (overlaps) {
+          setStatus('Cannot place cue ball on top of another ball.');
+          return;
+        }
+        cue.x = x;
+        cue.y = y;
+        cue.pocketed = false;
+        cueBallInHand = false;
+        setStatus('Cue ball placed. ' + playerLabel(currentPlayer()) + ' to shoot.');
+      }
+
+      canvas.addEventListener('mousedown', (e) => {
+        const pos = getMousePos(e);
+        if (cueBallInHand && canShoot()) {
+          placeCueBall(pos);
+          return;
+        }
+        if (!canShoot()) return;
+        const cue = cueBall();
+        if (!cue || cue.pocketed) return;
+        // Start aiming if click is reasonably near cue area (generous)
+        aiming = true;
+        aimStart = { x: cue.x, y: cue.y };
+        aimCurrent = pos;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!aiming) return;
+        aimCurrent = getMousePos(e);
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (!aiming) return;
+        aiming = false;
+        if (!canShoot()) return;
+        const cue = cueBall();
+        if (!cue || cue.pocketed) return;
+        const pos = getMousePos(e);
+        const dx = aimStart.x - pos.x;
+        const dy = aimStart.y - pos.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 5) return;
+        const power = Math.min(MAX_POWER, dist * 0.12);
+        const nx = dx / dist;
+        const ny = dy / dist;
+        cue.vx = nx * power;
+        cue.vy = ny * power;
+        shotInProgress = true;
+        pocketedThisShot = [];
+        firstHitThisShot = null;
+        foulThisShot = false;
+        setStatus(playerLabel(currentPlayer()) + ' shooting...');
+      });
+
+      // Touch support
+      canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        canvas.dispatchEvent(new MouseEvent('mousedown', { clientX: t.clientX, clientY: t.clientY }));
+      }, { passive: false });
+      window.addEventListener('touchmove', (e) => {
+        if (!aiming) return;
+        e.preventDefault();
+        const t = e.touches[0];
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY }));
+      }, { passive: false });
+      window.addEventListener('touchend', (e) => {
+        if (!aiming) return;
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        window.dispatchEvent(new MouseEvent('mouseup', { clientX: t.clientX, clientY: t.clientY }));
+      }, { passive: false });
+
+      // --- Rendering ---
+      function drawTable() {
+        // Rail
+        ctx.fillStyle = '#6b3f1f';
+        roundRect(ctx, 0, 0, W, H, 18);
+        ctx.fill();
+        ctx.strokeStyle = '#8a5630';
+        ctx.lineWidth = 4;
+        roundRect(ctx, 6, 6, W - 12, H - 12, 14);
+        ctx.stroke();
+
+        // Felt
+        ctx.fillStyle = '#1f7a46';
+        roundRect(ctx, RAIL, RAIL, W - RAIL * 2, H - RAIL * 2, 10);
+        ctx.fill();
+
+        // Felt shading
+        const grad = ctx.createLinearGradient(0, RAIL, 0, H - RAIL);
+        grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+        grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.15)');
+        ctx.fillStyle = grad;
+        roundRect(ctx, RAIL, RAIL, W - RAIL * 2, H - RAIL * 2, 10);
+        ctx.fill();
+
+        // Head string line
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(W * 0.25, RAIL);
+        ctx.lineTo(W * 0.25, H - RAIL);
+        ctx.stroke();
+
+        // Foot spot
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.beginPath();
+        ctx.arc(W * 0.68, H / 2, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pockets
+        for (const p of pockets) {
+          ctx.fillStyle = '#0b0b0b';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, POCKET_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#2a2a2a';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        const rr = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+      }
+
+      function drawBalls() {
+        // Draw non-cue first, cue last
+        const ordered = balls.slice().sort((a, b) => (a.type === 'cue') - (b.type === 'cue'));
+        for (const b of ordered) {
+          if (b.pocketed) continue;
+          // Shadow
+          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.beginPath();
+          ctx.arc(b.x + 2, b.y + 2, b.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (b.type === 'stripe') {
+            // White base
+            ctx.fillStyle = '#f2f2f2';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.fill();
+            // Stripe band
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.clip();
+            ctx.fillStyle = b.color;
+            ctx.fillRect(b.x - b.r, b.y - b.r * 0.55, b.r * 2, b.r * 1.1);
+            ctx.restore();
+          } else {
+            ctx.fillStyle = b.color;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Outline
+          ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Number circle (except cue)
+          if (b.type !== 'cue') {
+            ctx.fillStyle = 'rgba(255,255,255,0.9)';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#111';
+            ctx.font = 'bold 9px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(b.number), b.x, b.y + 0.5);
+          } else {
+            // Cue ball highlight
+            ctx.fillStyle = 'rgba(255,255,255,0.35)';
+            ctx.beginPath();
+            ctx.arc(b.x - 3, b.y - 3, b.r * 0.35, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      function drawAim() {
+        if (!aiming || !canShoot()) return;
+        const cue = cueBall();
+        if (!cue || cue.pocketed) return;
+        const dx = aimStart.x - aimCurrent.x;
+        const dy = aimStart.y - aimCurrent.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 2) return;
+        const power = Math.min(MAX_POWER, dist * 0.12);
+        const nx = dx / dist;
+        const ny = dy / dist;
+
+        // Aim line
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(cue.x, cue.y);
+        ctx.lineTo(cue.x + nx * 180, cue.y + ny * 180);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Cue stick
+        const pullBack = Math.min(120, dist * 0.5);
+        const cueTipX = cue.x - nx * (BALL_R + 2 + pullBack * 0.15);
+        const cueTipY = cue.y - ny * (BALL_R + 2 + pullBack * 0.15);
+        const cueEndX = cue.x - nx * (BALL_R + 160 + pullBack * 0.2);
+        const cueEndY = cue.y - ny * (BALL_R + 160 + pullBack * 0.2);
+        ctx.strokeStyle = '#d7b07a';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cueTipX, cueTipY);
+        ctx.lineTo(cueEndX, cueEndY);
+        ctx.stroke();
+        ctx.strokeStyle = '#f0e6d2';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cueTipX, cueTipY);
+        ctx.lineTo(cueTipX - nx * 10, cueTipY - ny * 10);
+        ctx.stroke();
+
+        // Power bar
+        const barW = 140;
+        const barH = 10;
+        const bx = 20;
+        const by = H - 20;
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(bx, by, barW, barH);
+        const pct = power / MAX_POWER;
+        const pColor = pct < 0.5 ? '#4fd17a' : (pct < 0.8 ? '#e7c66a' : '#e86a6a');
+        ctx.fillStyle = pColor;
+        ctx.fillRect(bx, by, barW * pct, barH);
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.strokeRect(bx, by, barW, barH);
+        ctx.fillStyle = '#fff';
+        ctx.font = '11px Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('Power', bx, by - 2);
+      }
+
+      function drawBallInHandHint() {
+        if (!cueBallInHand || gameOver) return;
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.font = '16px Trebuchet MS, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText('Ball in hand: click to place the cue ball', W / 2, RAIL + 8);
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, W, H);
+        drawTable();
+        drawBalls();
+        drawAim();
+        drawBallInHandHint();
+      }
+
+      // --- Main loop ---
+      function loop(ts) {
+        // Fixed-ish physics steps for stability
+        if (shotInProgress && !gameOver) {
+          // Run a couple of substeps per frame for smoother collisions
+          for (let i = 0; i < 2; i++) stepPhysics();
+          if (allStopped()) {
+            resolveShot();
+          }
+        } else if (!gameOver) {
+          // keep things settled (e.g. after placement)
+          for (const b of balls) {
+            if (Math.abs(b.vx) < MIN_V) b.vx = 0;
+            if (Math.abs(b.vy) < MIN_V) b.vy = 0;
+          }
+        }
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // --- UI wiring ---
+      modeEl.addEventListener('change', () => {
+        mode = modeEl.value;
+        p3p4.classList.toggle('hidden', mode !== '2v2');
+      });
+      startBtn.addEventListener('click', startMatch);
+      newGameBtn.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        setupStatus.textContent = 'Set up a new match and press Start Game.';
+      });
+      resetStatsBtn.addEventListener('click', () => {
+        if (confirm('Reset all local 8Ball stats in this browser?')) {
+          localStorage.removeItem(STATS_KEY);
+          refreshProfileUI();
+          setupStatus.textContent = 'Local stats reset.';
+        }
+      });
+      profileSelect.addEventListener('change', renderProfile);
+
+      // --- Init ---
+      rackBalls();
+      refreshProfileUI();
+      updateHUD();
+      render();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
