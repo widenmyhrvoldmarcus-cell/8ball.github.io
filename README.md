@@ -1,4 +1,4 @@
-# 🎱 8Ball
+# 🎱 8Ball In Current Development
 
 **8Ball** is a competitive top-down pool game designed for both casual entertainment and school gaming. Players can compete against classmates, challenge friends, improve their skills, and climb the leaderboards.
 
