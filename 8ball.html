@@ -75,8 +75,6 @@
       color: var(--text);
       font-size: 14px;
     }
-    .row { display: flex; gap: 8px; }
-    .row > * { flex: 1; }
     button {
       width: 100%;
       margin-top: 10px;
@@ -90,9 +88,7 @@
       cursor: pointer;
     }
     button:hover { background: #267349; }
-    button.secondary {
-      background: #3a4f42;
-    }
+    button.secondary { background: #3a4f42; }
     button.secondary:hover { background: #4a6354; }
     .hidden { display: none !important; }
     .status {
@@ -103,16 +99,6 @@
       font-size: 14px;
       line-height: 1.4;
       min-height: 44px;
-    }
-    .status strong { color: var(--gold); }
-    .pill {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 12px;
-      background: #2a3f31;
-      margin-left: 6px;
-      color: var(--muted);
     }
     .table-wrap {
       background: var(--panel);
@@ -189,15 +175,18 @@
         <h2>New Match</h2>
         <label for="mode">Game mode</label>
         <select id="mode">
-          <option value="1v1">1v1 - Solo Match</option>
-          <option value="2v2">2v2 - Team Match</option>
+          <option value="bot">1v1 - Vs Bot</option>
+          <option value="1v1">1v1 - Solo Match (2 players)</option>
+          <option value="2v2">2v2 - Team Match (4 players)</option>
         </select>
 
-        <div id="p1p2">
+        <div id="p1Wrap">
           <label for="p1">Player 1 name</label>
           <input id="p1" type="text" maxlength="18" placeholder="Player 1" />
-          <label for="p2">Player 2 name</label>
-          <input id="p2" type="text" maxlength="18" placeholder="Player 2" />
+        </div>
+        <div id="p2Wrap">
+          <label for="p2" id="p2Label">Opponent (Bot)</label>
+          <input id="p2" type="text" maxlength="18" placeholder="Bot" />
         </div>
 
         <div id="p3p4" class="hidden">
@@ -207,6 +196,13 @@
           <input id="p4" type="text" maxlength="18" placeholder="Player 4" />
           <p class="small">Teams: Team 1 = Player 1 &amp; Player 3. Team 2 = Player 2 &amp; Player 4.</p>
         </div>
+
+        <label for="difficulty" id="diffLabel">Bot difficulty</label>
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
 
         <button id="startBtn">Start Game</button>
         <button id="resetStatsBtn" class="secondary">Reset Local Stats</button>
@@ -239,7 +235,7 @@
             <tr><td colspan="5" style="color:#a9bba9;">No matches yet.</td></tr>
           </tbody>
         </table>
-        <p class="small">Stats are saved locally in this browser (localStorage). For a shared school-wide leaderboard, connect a backend later (e.g., Firebase/Supabase).</p>
+        <p class="small">Stats are saved locally in this browser (localStorage). For a shared school-wide leaderboard, connect a backend later.</p>
       </div>
     </div>
 
@@ -247,7 +243,7 @@
       <div class="hud">
         <div class="turn" id="turnText">Turn: -</div>
         <div class="meta" id="groupsText">Groups: unassigned</div>
-        <div class="meta" id="modeText">Mode: 1v1</div>
+        <div class="meta" id="modeText">Mode: 1v1 vs Bot</div>
       </div>
       <canvas id="table" width="900" height="500"></canvas>
       <div class="help">
@@ -280,6 +276,9 @@
       const p3El = document.getElementById('p3');
       const p4El = document.getElementById('p4');
       const p3p4 = document.getElementById('p3p4');
+      const p2Label = document.getElementById('p2Label');
+      const diffLabel = document.getElementById('diffLabel');
+      const diffEl = document.getElementById('difficulty');
       const startBtn = document.getElementById('startBtn');
       const resetStatsBtn = document.getElementById('resetStatsBtn');
       const newGameBtn = document.getElementById('newGameBtn');
@@ -300,7 +299,6 @@
         { x: W - RAIL, y: H - RAIL }
       ];
 
-      // Ball colors by number (1-7 solids, 8 black, 9-15 stripes)
       const ballColors = {
         1: '#f2c200', 2: '#1f5fd6', 3: '#d83a2d', 4: '#6a3db8',
         5: '#f28a1a', 6: '#1f8a4c', 7: '#7a2e2e',
@@ -311,8 +309,9 @@
 
       // --- State ---
       let balls = [];
-      let players = []; // [{name, team:0|1}]
-      let mode = '1v1';
+      let players = []; // [{name, team:0|1, isBot:false}]
+      let mode = 'bot';
+      let difficulty = 'medium';
       let currentPlayerIndex = 0;
       let groups = { 0: null, 1: null }; // 'solids' | 'stripes' | null
       let tableOpen = true;
@@ -323,28 +322,19 @@
       let aimCurrent = null;
       let cueBallInHand = false;
       let matchStartMs = null;
-      let lastTime = 0;
       let pocketedThisShot = [];
       let firstHitThisShot = null;
       let foulThisShot = false;
+      let botThinking = false;
 
       // --- Stats (localStorage) ---
       const STATS_KEY = '8ball_stats_v1';
       function loadStats() {
-        try {
-          const raw = localStorage.getItem(STATS_KEY);
-          return raw ? JSON.parse(raw) : {};
-        } catch {
-          return {};
-        }
+        try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); } catch { return {}; }
       }
-      function saveStats(stats) {
-        localStorage.setItem(STATS_KEY, JSON.stringify(stats));
-      }
+      function saveStats(stats) { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); }
       function ensurePlayer(stats, name) {
-        if (!stats[name]) {
-          stats[name] = { wins: 0, losses: 0, matches: 0, playtimeMs: 0 };
-        }
+        if (!stats[name]) stats[name] = { wins: 0, losses: 0, matches: 0, playtimeMs: 0 };
         return stats[name];
       }
       function fmtTime(ms) {
@@ -352,6 +342,9 @@
         const m = Math.floor(total / 60);
         const s = total % 60;
         return m + 'm ' + s + 's';
+      }
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       }
       function refreshProfileUI() {
         const stats = loadStats();
@@ -400,30 +393,21 @@
         rows.sort((a, b) => b.wins - a.wins || b.rate - a.rate || b.playtimeMs - a.playtimeMs);
         leaderboardBody.innerHTML = '';
         if (rows.length === 0) {
-          const tr = document.createElement('tr');
-          tr.innerHTML = '<td colspan="5" style="color:#a9bba9;">No matches yet.</td>';
-          leaderboardBody.appendChild(tr);
+          leaderboardBody.innerHTML = '<tr><td colspan="5" style="color:#a9bba9;">No matches yet.</td></tr>';
           return;
         }
         rows.slice(0, 8).forEach((r, i) => {
           const tr = document.createElement('tr');
-          tr.innerHTML =
-            '<td>' + (i + 1) + '</td>' +
-            '<td>' + escapeHtml(r.name) + '</td>' +
-            '<td>' + r.wins + '</td>' +
-            '<td>' + fmtTime(r.playtimeMs) + '</td>' +
-            '<td>' + r.rate.toFixed(0) + '%</td>';
+          tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + escapeHtml(r.name) + '</td><td>' + r.wins + '</td><td>' + fmtTime(r.playtimeMs) + '</td><td>' + r.rate.toFixed(0) + '%</td>';
           leaderboardBody.appendChild(tr);
         });
-      }
-      function escapeHtml(s) {
-        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       }
       function recordMatch(winningTeamIndex) {
         const stats = loadStats();
         const elapsed = matchStartMs ? (Date.now() - matchStartMs) : 0;
         const perPlayer = players.length > 0 ? elapsed / players.length : 0;
         for (const p of players) {
+          if (p.isBot) continue; // don't track bot stats
           const s = ensurePlayer(stats, p.name);
           s.matches += 1;
           s.playtimeMs += perPlayer;
@@ -445,17 +429,11 @@
 
       function rackBalls() {
         balls = [];
-        // Cue ball
         balls.push({ x: W * 0.25, y: H / 2, vx: 0, vy: 0, r: BALL_R, number: 0, type: 'cue', pocketed: false, color: '#f5f5f5' });
-
-        // Standard 8-ball rack: triangle apex pointing left, 8 in middle
         const startX = W * 0.68;
         const startY = H / 2;
-        const dx = BALL_R * 2 * 0.866 * 1.02; // row spacing
+        const dx = BALL_R * 2 * 0.866 * 1.02;
         const dy = BALL_R * 2 * 1.02;
-        // Row layouts (counts per column from apex): 1,2,3,4,5
-        const order = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
-        // Proper-ish rack: 1 at apex, 8 in center (row 3 middle), corners one solid one stripe
         const layout = [
           [1],
           [12, 9],
@@ -468,8 +446,7 @@
           const x = startX + col * dx;
           const yOffset = (colBalls.length - 1) * dy / 2;
           for (let row = 0; row < colBalls.length; row++) {
-            const num = colBalls[row];
-            balls.push(makeBall(x, startY - yOffset + row * dy, num));
+            balls.push(makeBall(x, startY - yOffset + row * dy, colBalls[row]));
           }
         }
       }
@@ -484,18 +461,22 @@
         if (mode === '2v2') return p.name + ' (Team ' + (p.team + 1) + ')';
         return p.name;
       }
+      function isBotTurn() {
+        const p = currentPlayer();
+        return !!(p && p.isBot && !gameOver);
+      }
 
       function updateHUD() {
         if (!players.length) {
           turnText.textContent = 'Turn: -';
           groupsText.textContent = 'Groups: unassigned';
-          modeText.textContent = 'Mode: ' + mode;
+          modeText.textContent = 'Mode: ' + modeLabel();
           return;
         }
         const p = currentPlayer();
         const g = groups[p.team];
         const gLabel = g ? (g === 'solids' ? 'Solids (1-7)' : 'Stripes (9-15)') : 'Open table';
-        turnText.textContent = 'Turn: ' + playerLabel(p);
+        turnText.textContent = 'Turn: ' + playerLabel(p) + (p.isBot ? ' 🤖' : '');
         const g0 = groups[0] ? (groups[0] === 'solids' ? 'Solids' : 'Stripes') : 'Open';
         const g1 = groups[1] ? (groups[1] === 'solids' ? 'Solids' : 'Stripes') : 'Open';
         if (mode === '2v2') {
@@ -503,29 +484,41 @@
         } else {
           groupsText.textContent = p.name + ': ' + gLabel;
         }
-        modeText.textContent = 'Mode: ' + mode;
+        modeText.textContent = 'Mode: ' + modeLabel();
+      }
+
+      function modeLabel() {
+        if (mode === 'bot') return '1v1 vs Bot (' + difficulty + ')';
+        if (mode === '1v1') return '1v1';
+        return '2v2';
       }
 
       function setStatus(msg) { gameStatus.textContent = msg; }
 
       function startMatch() {
         mode = modeEl.value;
+        difficulty = diffEl.value;
         const p1 = (p1El.value.trim() || 'Player 1').slice(0, 18);
-        const p2 = (p2El.value.trim() || 'Player 2').slice(0, 18);
+        const p2raw = (p2El.value.trim() || (mode === 'bot' ? 'Bot' : 'Player 2')).slice(0, 18);
         const p3 = (p3El.value.trim() || 'Player 3').slice(0, 18);
         const p4 = (p4El.value.trim() || 'Player 4').slice(0, 18);
 
-        if (mode === '1v1') {
+        if (mode === 'bot') {
           players = [
-            { name: p1, team: 0 },
-            { name: p2, team: 1 }
+            { name: p1, team: 0, isBot: false },
+            { name: p2raw || 'Bot', team: 1, isBot: true }
+          ];
+        } else if (mode === '1v1') {
+          players = [
+            { name: p1, team: 0, isBot: false },
+            { name: p2raw || 'Player 2', team: 1, isBot: false }
           ];
         } else {
           players = [
-            { name: p1, team: 0 },
-            { name: p2, team: 1 },
-            { name: p3, team: 0 },
-            { name: p4, team: 1 }
+            { name: p1, team: 0, isBot: false },
+            { name: p2raw || 'Player 2', team: 1, isBot: false },
+            { name: p3, team: 0, isBot: false },
+            { name: p4, team: 1, isBot: false }
           ];
         }
 
@@ -535,6 +528,7 @@
         shotInProgress = false;
         aiming = false;
         cueBallInHand = false;
+        botThinking = false;
         currentPlayerIndex = 0;
         pocketedThisShot = [];
         firstHitThisShot = null;
@@ -544,6 +538,7 @@
         updateHUD();
         setStatus('Break! ' + playerLabel(currentPlayer()) + ' goes first. Drag behind the cue ball to shoot.');
         setupStatus.textContent = 'Match running. Good luck.';
+        maybeBotAct();
       }
 
       // --- Physics ---
@@ -552,7 +547,6 @@
       }
 
       function stepPhysics() {
-        // Move balls
         for (const b of balls) {
           if (b.pocketed) continue;
           b.x += b.vx;
@@ -562,7 +556,6 @@
           if (Math.abs(b.vx) < MIN_V) b.vx = 0;
           if (Math.abs(b.vy) < MIN_V) b.vy = 0;
 
-          // Cushions
           const left = RAIL + b.r;
           const right = W - RAIL - b.r;
           const top = RAIL + b.r;
@@ -573,7 +566,6 @@
           if (b.y > bottom) { b.y = bottom; b.vy = -Math.abs(b.vy); }
         }
 
-        // Ball-ball collisions
         for (let i = 0; i < balls.length; i++) {
           const a = balls[i];
           if (a.pocketed) continue;
@@ -585,13 +577,10 @@
             const dist = Math.hypot(dx, dy);
             const minDist = a.r + b.r;
             if (dist > 0 && dist < minDist) {
-              // Record first hit for cue ball
               if (firstHitThisShot === null) {
                 if (a.type === 'cue' && b.type !== 'cue') firstHitThisShot = b;
                 else if (b.type === 'cue' && a.type !== 'cue') firstHitThisShot = a;
               }
-
-              // Resolve overlap
               const overlap = (minDist - dist) / 2;
               const nx = dx / dist;
               const ny = dy / dist;
@@ -599,13 +588,11 @@
               a.y -= ny * overlap;
               b.x += nx * overlap;
               b.y += ny * overlap;
-
-              // Elastic collision along normal (equal mass)
               const dvx = a.vx - b.vx;
               const dvy = a.vy - b.vy;
               const velAlongNormal = dvx * nx + dvy * ny;
               if (velAlongNormal > 0) continue;
-              const impulse = velAlongNormal; // equal mass, e=1
+              const impulse = velAlongNormal;
               a.vx -= impulse * nx;
               a.vy -= impulse * ny;
               b.vx += impulse * nx;
@@ -614,7 +601,6 @@
           }
         }
 
-        // Pockets
         for (const b of balls) {
           if (b.pocketed) continue;
           for (const p of pockets) {
@@ -640,9 +626,12 @@
 
       function teamHasRemaining(teamIdx) {
         const g = groups[teamIdx];
-        if (!g) return true; // open
+        if (!g) return true;
         return balls.some(b => !b.pocketed && ((g === 'solids' && b.type === 'solid') || (g === 'stripes' && b.type === 'stripe')));
       }
+
+      function nextIndex(idx) { return (idx + 1) % players.length; }
+      function nextPlayerAfter(idx) { return players[nextIndex(idx)]; }
 
       function resolveShot() {
         const team = currentTeam();
@@ -652,7 +641,6 @@
         const eightPotted = potted.some(b => b.type === 'eight');
         const ownGroup = groups[team];
 
-        // Determine first-hit foul
         let foul = foulThisShot || cuePotted;
         if (!firstHitThisShot) {
           foul = true;
@@ -662,29 +650,23 @@
             if (mustHitOwn) {
               if (!isOwnBall(firstHitThisShot, team)) foul = true;
             } else {
-              // On the 8
               if (firstHitThisShot.type !== 'eight') foul = true;
             }
           } else {
-            // Open table: cannot hit 8 first
             if (firstHitThisShot.type === 'eight') foul = true;
           }
         }
 
-        // 8-ball outcomes
         if (eightPotted) {
           if (foul || !ownGroup || teamHasRemaining(team)) {
-            // Pocketed 8 early or on foul -> lose
             endGame(opp, playerLabel(currentPlayer()) + ' pocketed the 8-ball illegally. ' + teamName(opp) + ' wins!');
             return;
           } else {
-            // Legal 8-ball win
             endGame(team, playerLabel(currentPlayer()) + ' sank the 8-ball. ' + teamName(team) + ' wins!');
             return;
           }
         }
 
-        // Assign groups if open and a non-8, non-cue ball was pocketed legally
         if (tableOpen && !foul) {
           const firstScoring = potted.find(b => b.type === 'solid' || b.type === 'stripe');
           if (firstScoring) {
@@ -692,11 +674,9 @@
             groups[team] = assigned;
             groups[opp] = assigned === 'solids' ? 'stripes' : 'solids';
             tableOpen = false;
-            setStatus(playerLabel(currentPlayer()) + ' takes ' + assigned + '.');
           }
         }
 
-        // If cue ball pocketed, respawn with ball-in-hand
         if (cuePotted) {
           const cue = balls.find(b => b.type === 'cue');
           cue.pocketed = false;
@@ -705,109 +685,274 @@
           cue.vx = 0; cue.vy = 0;
           cueBallInHand = true;
           foul = true;
-          setStatus('Scratch! ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + ' gets ball in hand. Click to place the cue ball.');
         }
 
-        // Determine if turn continues
         const ownPottedCount = potted.filter(b => isOwnBall(b, team)).length;
         let keepTurn = false;
-        if (!foul && ownPottedCount > 0) {
-          keepTurn = true;
-        }
-        // On open table, any non-cue non-8 pocketed legally keeps turn
-        if (!foul && tableOpen && potted.some(b => b.type === 'solid' || b.type === 'stripe')) {
-          keepTurn = true;
-        }
+        if (!foul && ownPottedCount > 0) keepTurn = true;
+        if (!foul && tableOpen && potted.some(b => b.type === 'solid' || b.type === 'stripe')) keepTurn = true;
 
-        if (foul && !cuePotted) {
+        if (cuePotted) {
+          setStatus('Scratch! ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + ' gets ball in hand.');
+        } else if (foul) {
           setStatus('Foul by ' + playerLabel(currentPlayer()) + '. Turn passes to ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + '.');
-        } else if (!keepTurn && !cuePotted) {
-          if (potted.length === 0) {
-            setStatus('No pocket. Turn passes to ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + '.');
-          } else {
-            setStatus('Turn passes to ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + '.');
-          }
         } else if (keepTurn) {
           setStatus(playerLabel(currentPlayer()) + ' keeps the turn.');
+        } else {
+          setStatus((potted.length === 0 ? 'No pocket. ' : '') + 'Turn passes to ' + playerLabel(nextPlayerAfter(currentPlayerIndex)) + '.');
         }
 
-        if (!keepTurn) {
-          currentPlayerIndex = nextIndex(currentPlayerIndex);
-        }
+        if (!keepTurn) currentPlayerIndex = nextIndex(currentPlayerIndex);
 
         pocketedThisShot = [];
         firstHitThisShot = null;
         foulThisShot = false;
         shotInProgress = false;
         updateHUD();
+        maybeBotAct();
       }
-
-      function nextIndex(idx) { return (idx + 1) % players.length; }
-      function nextPlayerAfter(idx) { return players[nextIndex(idx)]; }
 
       function endGame(winningTeam, message) {
         gameOver = true;
         shotInProgress = false;
+        botThinking = false;
         recordMatch(winningTeam);
         setStatus(message);
         updateHUD();
       }
 
-      // --- Input / aiming ---
+      // --- Bot ---
+      function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+      function norm(dx, dy) {
+        const d = Math.hypot(dx, dy) || 1;
+        return { x: dx / d, y: dy / d, d };
+      }
+      function dot(ax, ay, bx, by) { return ax * bx + ay * by; }
+
+      function lineClear(ax, ay, bx, by, ignoreA, ignoreB) {
+        // Check if any other ball blocks the path from (ax,ay) to (bx,by)
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len = Math.hypot(dx, dy);
+        if (len < 0.001) return true;
+        const nx = dx / len;
+        const ny = dy / len;
+        for (const b of balls) {
+          if (b.pocketed) continue;
+          if (b === ignoreA || b === ignoreB) continue;
+          const px = b.x - ax;
+          const py = b.y - ay;
+          const t = Math.max(0, Math.min(len, px * nx + py * ny));
+          const cx = ax + nx * t;
+          const cy = ay + ny * t;
+          const d = Math.hypot(b.x - cx, b.y - cy);
+          if (d < b.r * 2 + 1.5) return false;
+        }
+        return true;
+      }
+
+      function botLegalTargets(teamIdx) {
+        const g = groups[teamIdx];
+        if (!g) {
+          // open table: prefer non-8. Avoid 8.
+          return balls.filter(b => !b.pocketed && (b.type === 'solid' || b.type === 'stripe'));
+        }
+        const own = balls.filter(b => !b.pocketed && ((g === 'solids' && b.type === 'solid') || (g === 'stripes' && b.type === 'stripe')));
+        if (own.length > 0) return own;
+        return balls.filter(b => !b.pocketed && b.type === 'eight');
+      }
+
+      function chooseBotShot() {
+        const cue = cueBall();
+        if (!cue || cue.pocketed) return null;
+        const team = currentTeam();
+        const targets = botLegalTargets(team);
+        const candidates = [];
+
+        for (const t of targets) {
+          for (const p of pockets) {
+            // Vector from pocket to target (direction target should travel)
+            const toPocket = norm(p.x - t.x, p.y - t.y);
+            // Ghost ball position: where cue must contact target
+            const ghostX = t.x - toPocket.x * (BALL_R * 2);
+            const ghostY = t.y - toPocket.y * (BALL_R * 2);
+
+            // Must be on table
+            if (ghostX < RAIL + BALL_R || ghostX > W - RAIL - BALL_R || ghostY < RAIL + BALL_R || ghostY > H - RAIL - BALL_R) continue;
+
+            // Cue path to ghost must be clear
+            if (!lineClear(cue.x, cue.y, ghostX, ghostY, cue, t)) continue;
+            // Target path to pocket must be clear
+            if (!lineClear(t.x, t.y, p.x, p.y, t, null)) continue;
+
+            // Cut angle: angle between cue->ghost and target->pocket should be small
+            const cueToGhost = norm(ghostX - cue.x, ghostY - cue.y);
+            const cutCos = dot(cueToGhost.x, cueToGhost.y, toPocket.x, toPocket.y);
+            if (cutCos < 0.2) continue; // too sharp a cut
+
+            const cueDist = Math.hypot(ghostX - cue.x, ghostY - cue.y);
+            const pocketDist = Math.hypot(p.x - t.x, p.y - t.y);
+            // Score: higher is better
+            let score = (cutCos * 2.0) - (cueDist / 900) - (pocketDist / 1200);
+            // Prefer pockets that are more "open" (simple: center pockets slightly less favored)
+            if (p.x === W / 2) score -= 0.05;
+            candidates.push({ ghostX, ghostY, score, cueDist, target: t, pocket: p, cutCos });
+          }
+        }
+
+        if (candidates.length === 0) {
+          // Fallback: nudge toward nearest legal target
+          let best = null;
+          for (const t of targets) {
+            const d = Math.hypot(t.x - cue.x, t.y - cue.y);
+            if (!best || d < best.d) best = { t, d };
+          }
+          if (!best) return null;
+          const aim = norm(best.t.x - cue.x, best.t.y - cue.y);
+          return { vx: aim.x * 8, vy: aim.y * 8 };
+        }
+
+        candidates.sort((a, b) => b.score - a.score);
+
+        // Difficulty: pick from top candidates with varying randomness
+        let pickIndex = 0;
+        if (difficulty === 'easy') {
+          // pick among top 6 with noise, add more aim error
+          const pool = Math.min(6, candidates.length);
+          pickIndex = Math.floor(Math.random() * pool);
+        } else if (difficulty === 'medium') {
+          const pool = Math.min(3, candidates.length);
+          pickIndex = Math.floor(Math.random() * pool);
+        } else {
+          // hard: mostly best, small chance of 2nd
+          pickIndex = (Math.random() < 0.8 || candidates.length < 2) ? 0 : 1;
+        }
+        const shot = candidates[pickIndex];
+
+        let aimDx = shot.ghostX - cue.x;
+        let aimDy = shot.ghostY - cue.y;
+        const aimLen = Math.hypot(aimDx, aimDy) || 1;
+        aimDx /= aimLen; aimDy /= aimLen;
+
+        // Aim error based on difficulty
+        const errorRange = difficulty === 'easy' ? 0.06 : (difficulty === 'medium' ? 0.025 : 0.008);
+        const err = (Math.random() - 0.5) * errorRange;
+        const cosE = Math.cos(err);
+        const sinE = Math.sin(err);
+        const rdx = aimDx * cosE - aimDy * sinE;
+        const rdy = aimDx * sinE + aimDy * cosE;
+
+        // Power based on distance
+        let power = 7 + (shot.cueDist / 90) + ( (1 - shot.cutCos) * 3 );
+        if (difficulty === 'easy') power *= 0.9 + Math.random() * 0.25;
+        if (difficulty === 'medium') power *= 0.95 + Math.random() * 0.15;
+        if (difficulty === 'hard') power *= 0.98 + Math.random() * 0.08;
+        power = Math.max(5, Math.min(MAX_POWER, power));
+
+        return { vx: rdx * power, vy: rdy * power };
+      }
+
+      function botPlaceCueBall() {
+        const cue = cueBall();
+        if (!cue) return;
+        // Try to find a spot with a clear shot to a legal target
+        const team = currentTeam();
+        const targets = botLegalTargets(team);
+        const spots = [];
+        for (let i = 0; i < 60; i++) {
+          const x = RAIL + BALL_R + 20 + Math.random() * (W * 0.35);
+          const y = RAIL + BALL_R + 10 + Math.random() * (H - (RAIL + BALL_R) * 2 - 20);
+          const overlaps = balls.some(b => b !== cue && !b.pocketed && Math.hypot(b.x - x, b.y - y) < b.r + BALL_R + 4);
+          if (overlaps) continue;
+          // Score this spot by whether it gives a decent shot
+          let spotScore = 0;
+          for (const t of targets.slice(0, 6)) {
+            if (lineClear(x, y, t.x, t.y, cue, t)) spotScore += 1;
+          }
+          spots.push({ x, y, spotScore });
+        }
+        spots.sort((a, b) => b.spotScore - a.spotScore || (a.x - b.x));
+        const pick = spots[0] || { x: W * 0.25, y: H / 2 };
+        cue.x = pick.x;
+        cue.y = pick.y;
+        cue.pocketed = false;
+        cueBallInHand = false;
+        setStatus(playerLabel(currentPlayer()) + ' placed the cue ball.');
+      }
+
+      function maybeBotAct() {
+        if (!isBotTurn() || gameOver || shotInProgress || botThinking) return;
+        if (!allStopped()) return;
+        botThinking = true;
+        const delay = difficulty === 'hard' ? 700 : (difficulty === 'medium' ? 900 : 1100);
+        setTimeout(() => {
+          if (!isBotTurn() || gameOver || shotInProgress) { botThinking = false; return; }
+          if (cueBallInHand) {
+            botPlaceCueBall();
+            updateHUD();
+            // shoot after placing
+            setTimeout(() => {
+              if (!isBotTurn() || gameOver || shotInProgress) { botThinking = false; return; }
+              fireBotShot();
+            }, 500);
+            return;
+          }
+          fireBotShot();
+        }, delay);
+      }
+
+      function fireBotShot() {
+        const cue = cueBall();
+        if (!cue || cue.pocketed || gameOver || !isBotTurn()) { botThinking = false; return; }
+        const shot = chooseBotShot();
+        if (!shot) { botThinking = false; return; }
+        cue.vx = shot.vx;
+        cue.vy = shot.vy;
+        shotInProgress = true;
+        pocketedThisShot = [];
+        firstHitThisShot = null;
+        foulThisShot = false;
+        botThinking = false;
+        setStatus(playerLabel(currentPlayer()) + ' is shooting...');
+      }
+
+      // --- Input / aiming (human only) ---
       function getMousePos(evt) {
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
         const scaleY = canvas.height / rect.height;
-        return {
-          x: (evt.clientX - rect.left) * scaleX,
-          y: (evt.clientY - rect.top) * scaleY
-        };
+        return { x: (evt.clientX - rect.left) * scaleX, y: (evt.clientY - rect.top) * scaleY };
       }
-
       function cueBall() { return balls.find(b => b.type === 'cue'); }
-
       function canShoot() {
-        return !gameOver && !shotInProgress && allStopped() && players.length > 0;
+        return !gameOver && !shotInProgress && allStopped() && players.length > 0 && !isBotTurn() && !botThinking;
       }
 
       function placeCueBall(pos) {
         const cue = cueBall();
         if (!cue) return;
-        // Keep within table and not overlapping other balls
         const x = Math.max(RAIL + BALL_R, Math.min(W - RAIL - BALL_R, pos.x));
         const y = Math.max(RAIL + BALL_R, Math.min(H - RAIL - BALL_R, pos.y));
         const overlaps = balls.some(b => b !== cue && !b.pocketed && Math.hypot(b.x - x, b.y - y) < b.r + cue.r + 2);
-        if (overlaps) {
-          setStatus('Cannot place cue ball on top of another ball.');
-          return;
-        }
-        cue.x = x;
-        cue.y = y;
-        cue.pocketed = false;
-        cueBallInHand = false;
+        if (overlaps) { setStatus('Cannot place cue ball on top of another ball.'); return; }
+        cue.x = x; cue.y = y; cue.pocketed = false; cueBallInHand = false;
         setStatus('Cue ball placed. ' + playerLabel(currentPlayer()) + ' to shoot.');
       }
 
       canvas.addEventListener('mousedown', (e) => {
         const pos = getMousePos(e);
-        if (cueBallInHand && canShoot()) {
-          placeCueBall(pos);
-          return;
-        }
+        if (cueBallInHand && canShoot()) { placeCueBall(pos); return; }
         if (!canShoot()) return;
         const cue = cueBall();
         if (!cue || cue.pocketed) return;
-        // Start aiming if click is reasonably near cue area (generous)
         aiming = true;
         aimStart = { x: cue.x, y: cue.y };
         aimCurrent = pos;
       });
-
       window.addEventListener('mousemove', (e) => {
         if (!aiming) return;
         aimCurrent = getMousePos(e);
       });
-
       window.addEventListener('mouseup', (e) => {
         if (!aiming) return;
         aiming = false;
@@ -851,56 +996,6 @@
       }, { passive: false });
 
       // --- Rendering ---
-      function drawTable() {
-        // Rail
-        ctx.fillStyle = '#6b3f1f';
-        roundRect(ctx, 0, 0, W, H, 18);
-        ctx.fill();
-        ctx.strokeStyle = '#8a5630';
-        ctx.lineWidth = 4;
-        roundRect(ctx, 6, 6, W - 12, H - 12, 14);
-        ctx.stroke();
-
-        // Felt
-        ctx.fillStyle = '#1f7a46';
-        roundRect(ctx, RAIL, RAIL, W - RAIL * 2, H - RAIL * 2, 10);
-        ctx.fill();
-
-        // Felt shading
-        const grad = ctx.createLinearGradient(0, RAIL, 0, H - RAIL);
-        grad.addColorStop(0, 'rgba(255,255,255,0.06)');
-        grad.addColorStop(0.5, 'rgba(0,0,0,0)');
-        grad.addColorStop(1, 'rgba(0,0,0,0.15)');
-        ctx.fillStyle = grad;
-        roundRect(ctx, RAIL, RAIL, W - RAIL * 2, H - RAIL * 2, 10);
-        ctx.fill();
-
-        // Head string line
-        ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(W * 0.25, RAIL);
-        ctx.lineTo(W * 0.25, H - RAIL);
-        ctx.stroke();
-
-        // Foot spot
-        ctx.fillStyle = 'rgba(255,255,255,0.25)';
-        ctx.beginPath();
-        ctx.arc(W * 0.68, H / 2, 3, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Pockets
-        for (const p of pockets) {
-          ctx.fillStyle = '#0b0b0b';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, POCKET_R, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#2a2a2a';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-        }
-      }
-
       function roundRect(ctx, x, y, w, h, r) {
         const rr = Math.min(r, w / 2, h / 2);
         ctx.beginPath();
@@ -912,24 +1007,64 @@
         ctx.closePath();
       }
 
+      function drawTable() {
+        ctx.fillStyle = '#6b3f1f';
+        roundRect(ctx, 0, 0, W, H, 18);
+        ctx.fill();
+        ctx.strokeStyle = '#8a5630';
+        ctx.lineWidth = 4;
+        roundRect(ctx, 6, 6, W - 12, H - 12, 14);
+        ctx.stroke();
+
+        ctx.fillStyle = '#1f7a46';
+        roundRect(ctx, RAIL, RAIL, W - RAIL * 2, H - RAIL * 2, 10);
+        ctx.fill();
+
+        const grad = ctx.createLinearGradient(0, RAIL, 0, H - RAIL);
+        grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+        grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.15)');
+        ctx.fillStyle = grad;
+        roundRect(ctx, RAIL, RAIL, W - RAIL * 2, H - RAIL * 2, 10);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(W * 0.25, RAIL);
+        ctx.lineTo(W * 0.25, H - RAIL);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.beginPath();
+        ctx.arc(W * 0.68, H / 2, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (const p of pockets) {
+          ctx.fillStyle = '#0b0b0b';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, POCKET_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#2a2a2a';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
       function drawBalls() {
-        // Draw non-cue first, cue last
         const ordered = balls.slice().sort((a, b) => (a.type === 'cue') - (b.type === 'cue'));
         for (const b of ordered) {
           if (b.pocketed) continue;
-          // Shadow
           ctx.fillStyle = 'rgba(0,0,0,0.25)';
           ctx.beginPath();
           ctx.arc(b.x + 2, b.y + 2, b.r, 0, Math.PI * 2);
           ctx.fill();
 
           if (b.type === 'stripe') {
-            // White base
             ctx.fillStyle = '#f2f2f2';
             ctx.beginPath();
             ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
             ctx.fill();
-            // Stripe band
             ctx.save();
             ctx.beginPath();
             ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
@@ -944,14 +1079,12 @@
             ctx.fill();
           }
 
-          // Outline
           ctx.strokeStyle = 'rgba(0,0,0,0.35)';
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
           ctx.stroke();
 
-          // Number circle (except cue)
           if (b.type !== 'cue') {
             ctx.fillStyle = 'rgba(255,255,255,0.9)';
             ctx.beginPath();
@@ -963,7 +1096,6 @@
             ctx.textBaseline = 'middle';
             ctx.fillText(String(b.number), b.x, b.y + 0.5);
           } else {
-            // Cue ball highlight
             ctx.fillStyle = 'rgba(255,255,255,0.35)';
             ctx.beginPath();
             ctx.arc(b.x - 3, b.y - 3, b.r * 0.35, 0, Math.PI * 2);
@@ -984,7 +1116,6 @@
         const nx = dx / dist;
         const ny = dy / dist;
 
-        // Aim line
         ctx.strokeStyle = 'rgba(255,255,255,0.6)';
         ctx.lineWidth = 1.5;
         ctx.setLineDash([6, 6]);
@@ -994,7 +1125,6 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Cue stick
         const pullBack = Math.min(120, dist * 0.5);
         const cueTipX = cue.x - nx * (BALL_R + 2 + pullBack * 0.15);
         const cueTipY = cue.y - ny * (BALL_R + 2 + pullBack * 0.15);
@@ -1014,7 +1144,6 @@
         ctx.lineTo(cueTipX - nx * 10, cueTipY - ny * 10);
         ctx.stroke();
 
-        // Power bar
         const barW = 140;
         const barH = 10;
         const bx = 20;
@@ -1034,13 +1163,21 @@
         ctx.fillText('Power', bx, by - 2);
       }
 
-      function drawBallInHandHint() {
-        if (!cueBallInHand || gameOver) return;
-        ctx.fillStyle = 'rgba(255,255,255,0.8)';
-        ctx.font = '16px Trebuchet MS, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.fillText('Ball in hand: click to place the cue ball', W / 2, RAIL + 8);
+      function drawHint() {
+        if (gameOver) return;
+        if (cueBallInHand && !isBotTurn()) {
+          ctx.fillStyle = 'rgba(255,255,255,0.8)';
+          ctx.font = '16px Trebuchet MS, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillText('Ball in hand: click to place the cue ball', W / 2, RAIL + 8);
+        } else if (isBotTurn() && !shotInProgress) {
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.font = '16px Trebuchet MS, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillText('Bot is thinking...', W / 2, RAIL + 8);
+        }
       }
 
       function render() {
@@ -1048,33 +1185,44 @@
         drawTable();
         drawBalls();
         drawAim();
-        drawBallInHandHint();
+        drawHint();
       }
 
       // --- Main loop ---
-      function loop(ts) {
-        // Fixed-ish physics steps for stability
+      function loop() {
         if (shotInProgress && !gameOver) {
-          // Run a couple of substeps per frame for smoother collisions
           for (let i = 0; i < 2; i++) stepPhysics();
           if (allStopped()) {
             resolveShot();
           }
         } else if (!gameOver) {
-          // keep things settled (e.g. after placement)
           for (const b of balls) {
             if (Math.abs(b.vx) < MIN_V) b.vx = 0;
             if (Math.abs(b.vy) < MIN_V) b.vy = 0;
+          }
+          // Make sure bot acts when it's its turn and table is still
+          if (isBotTurn() && !botThinking && canShootStateForBot()) {
+            maybeBotAct();
           }
         }
         render();
         requestAnimationFrame(loop);
       }
 
+      function canShootStateForBot() {
+        return !gameOver && !shotInProgress && allStopped() && players.length > 0;
+      }
+
       // --- UI wiring ---
       modeEl.addEventListener('change', () => {
         mode = modeEl.value;
-        p3p4.classList.toggle('hidden', mode !== '2v2');
+        const is2v2 = mode === '2v2';
+        const isBot = mode === 'bot';
+        p3p4.classList.toggle('hidden', !is2v2);
+        p2Label.textContent = isBot ? 'Opponent (Bot name)' : 'Player 2 name';
+        p2El.placeholder = isBot ? 'Bot' : 'Player 2';
+        diffLabel.classList.toggle('hidden', !isBot);
+        diffEl.classList.toggle('hidden', !isBot);
       });
       startBtn.addEventListener('click', startMatch);
       newGameBtn.addEventListener('click', () => {
@@ -1091,6 +1239,8 @@
       profileSelect.addEventListener('change', renderProfile);
 
       // --- Init ---
+      // apply initial mode UI
+      modeEl.dispatchEvent(new Event('change'));
       rackBalls();
       refreshProfileUI();
       updateHUD();
